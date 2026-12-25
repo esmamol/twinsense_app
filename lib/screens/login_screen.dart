@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
+import '../services/admin_session_service.dart';
 
 class LoginScreen extends StatefulWidget {
   final VoidCallback onSuccess;
@@ -14,11 +14,16 @@ class _LoginScreenState extends State<LoginScreen> {
   final emailController = TextEditingController();
   final passwordController = TextEditingController();
 
-  bool isLogin = true;
   bool isLoading = false;
+  bool obscurePassword = true;
   String error = "";
 
-  final supabase = Supabase.instance.client;
+  @override
+  void dispose() {
+    emailController.dispose();
+    passwordController.dispose();
+    super.dispose();
+  }
 
   Future<void> handleAuth() async {
     setState(() {
@@ -26,49 +31,20 @@ class _LoginScreenState extends State<LoginScreen> {
       error = "";
     });
 
-    try {
-      if (isLogin) {
-        await supabase.auth.signInWithPassword(
-          email: emailController.text.trim(),
-          password: passwordController.text.trim(),
-        );
+    final result = await AdminSessionService.instance.login(
+      email: emailController.text,
+      password: passwordController.text,
+    );
 
-        widget.onSuccess();
-      } else {
-        await supabase.auth.signUp(
-          email: emailController.text.trim(),
-          password: passwordController.text.trim(),
-        );
+    if (!mounted) return;
 
-        setState(() {
-          isLogin = true;
-          error = "Kayıt başarılı. Lütfen mailini doğrulayıp giriş yap.";
-        });
-      }
-    } catch (e) {
+    if (result.ok) {
+      setState(() => isLoading = false);
+      widget.onSuccess();
+    } else {
       setState(() {
-        error = "Hata: ${e.toString()}";
-      });
-    }
-
-    setState(() {
-      isLoading = false;
-    });
-  }
-
-  Future<void> forgotPassword() async {
-    try {
-      await supabase.auth.resetPasswordForEmail(
-        emailController.text.trim(),
-        redirectTo: "http://localhost:5000",
-      );
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("Şifre sıfırlama maili gönderildi")),
-      );
-    } catch (e) {
-      setState(() {
-        error = "Hata: ${e.toString()}";
+        isLoading = false;
+        error = result.error ?? "Giriş başarısız.";
       });
     }
   }
@@ -76,11 +52,11 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFF020617),
+      backgroundColor: const Color(0xFF070B14),
       body: Container(
         decoration: const BoxDecoration(
           gradient: LinearGradient(
-            colors: [Color(0xFF020617), Color(0xFF0F172A), Color(0xFF1E1B4B)],
+            colors: [Color(0xFF070B14), Color(0xFF0F172A), Color(0xFF172554)],
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
           ),
@@ -89,17 +65,19 @@ class _LoginScreenState extends State<LoginScreen> {
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(24),
             child: Container(
-              width: 430,
-              padding: const EdgeInsets.all(30),
+              width: 440,
+              padding: const EdgeInsets.all(28),
               decoration: BoxDecoration(
-                color: const Color(0xFF1E293B).withOpacity(0.95),
-                borderRadius: BorderRadius.circular(28),
-                border: Border.all(color: Colors.white.withOpacity(0.08)),
+                color: const Color(0xFF0F172A).withValues(alpha: 0.94),
+                borderRadius: BorderRadius.circular(24),
+                border: Border.all(
+                  color: const Color(0xFF334155).withValues(alpha: 0.7),
+                ),
                 boxShadow: [
                   BoxShadow(
-                    color: Colors.black.withOpacity(0.35),
-                    blurRadius: 28,
-                    offset: const Offset(0, 14),
+                    color: Colors.black.withValues(alpha: 0.45),
+                    blurRadius: 32,
+                    offset: const Offset(0, 16),
                   ),
                 ],
               ),
@@ -107,157 +85,238 @@ class _LoginScreenState extends State<LoginScreen> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Container(
-                    width: 76,
-                    height: 76,
+                    width: 68,
+                    height: 68,
                     decoration: BoxDecoration(
-                      shape: BoxShape.circle,
+                      borderRadius: BorderRadius.circular(18),
                       gradient: const LinearGradient(
-                        colors: [Color(0xFF38BDF8), Color(0xFF2563EB)],
+                        colors: [Color(0xFF3B82F6), Color(0xFF38BDF8)],
                       ),
                       boxShadow: [
                         BoxShadow(
-                          color: Colors.blue.withOpacity(0.35),
-                          blurRadius: 20,
+                          color: const Color(0xFF3B82F6).withValues(alpha: 0.4),
+                          blurRadius: 22,
                         ),
                       ],
                     ),
                     child: const Icon(
-                      Icons.sensors,
+                      Icons.view_in_ar,
                       color: Colors.white,
-                      size: 38,
+                      size: 34,
                     ),
                   ),
-
-                  const SizedBox(height: 18),
-
+                  const SizedBox(height: 16),
                   const Text(
                     "TwinSense",
                     style: TextStyle(
                       color: Colors.white,
-                      fontSize: 30,
-                      fontWeight: FontWeight.bold,
-                      letterSpacing: 0.5,
+                      fontSize: 28,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 0.4,
                     ),
                   ),
-
-                  const SizedBox(height: 6),
-
+                  const SizedBox(height: 4),
                   const Text(
-                    "Kampüs Dijital İkiz İzleme Sistemi",
+                    "KAMPÜS ENERJİ DİJİTAL İKİZİ",
                     textAlign: TextAlign.center,
-                    style: TextStyle(color: Colors.white60, fontSize: 14),
+                    style: TextStyle(
+                      color: Color(0xFF38BDF8),
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 1.2,
+                    ),
                   ),
-
-                  const SizedBox(height: 28),
-
+                  const SizedBox(height: 22),
                   Align(
                     alignment: Alignment.centerLeft,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 11,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF3B82F6).withValues(alpha: 0.15),
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(
+                          color:
+                              const Color(0xFF3B82F6).withValues(alpha: 0.38),
+                        ),
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.lock_outline,
+                            size: 13,
+                            color: Color(0xFF93C5FD),
+                          ),
+                          SizedBox(width: 6),
+                          Text(
+                            "Yetkili Yönetici Girişi",
+                            style: TextStyle(
+                              color: Color(0xFF93C5FD),
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  const Align(
+                    alignment: Alignment.centerLeft,
                     child: Text(
-                      isLogin ? "Giriş Yap" : "Kayıt Ol",
-                      style: const TextStyle(
+                      "Yönetim Paneline Giriş",
+                      style: TextStyle(
                         color: Colors.white,
-                        fontSize: 23,
+                        fontSize: 22,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
                   ),
-
-                  const SizedBox(height: 18),
-
+                  const SizedBox(height: 6),
+                  const Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      "3D Dijital İkiz, canlı sensör verileri ve karbon analitiği için yönetici hesabınızla oturum açın.",
+                      style: TextStyle(
+                        color: Colors.white60,
+                        fontSize: 13,
+                        height: 1.4,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 20),
                   TextField(
                     controller: emailController,
+                    keyboardType: TextInputType.emailAddress,
+                    textInputAction: TextInputAction.next,
                     style: const TextStyle(color: Colors.white),
-                    decoration: inputStyle("Email", Icons.email_outlined),
+                    decoration: inputStyle(
+                      "E-posta Adresi",
+                      Icons.email_outlined,
+                    ),
                   ),
-
                   const SizedBox(height: 14),
-
                   TextField(
                     controller: passwordController,
-                    obscureText: true,
+                    obscureText: obscurePassword,
+                    textInputAction: TextInputAction.done,
+                    onSubmitted: (_) {
+                      if (!isLoading) handleAuth();
+                    },
                     style: const TextStyle(color: Colors.white),
-                    decoration: inputStyle("Şifre", Icons.lock_outline),
+                    decoration:
+                        inputStyle("Şifre", Icons.lock_outline).copyWith(
+                      suffixIcon: IconButton(
+                        icon: Icon(
+                          obscurePassword
+                              ? Icons.visibility_off_outlined
+                              : Icons.visibility_outlined,
+                          color: Colors.white54,
+                        ),
+                        onPressed: () {
+                          setState(() => obscurePassword = !obscurePassword);
+                        },
+                      ),
+                    ),
                   ),
-
                   const SizedBox(height: 12),
-
                   if (error.isNotEmpty)
-                    Align(
-                      alignment: Alignment.centerLeft,
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFEF4444).withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color:
+                              const Color(0xFFEF4444).withValues(alpha: 0.45),
+                        ),
+                      ),
                       child: Text(
                         error,
-                        style: TextStyle(
-                          color: error.contains("başarılı")
-                              ? Colors.greenAccent
-                              : Colors.redAccent,
+                        style: const TextStyle(
+                          color: Color(0xFFFECACA),
                           fontSize: 13,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
                     ),
-
                   const SizedBox(height: 18),
-
                   SizedBox(
                     width: double.infinity,
                     height: 52,
                     child: ElevatedButton(
                       onPressed: isLoading ? null : handleAuth,
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF38BDF8),
-                        foregroundColor: Colors.black,
+                        backgroundColor: const Color(0xFF2563EB),
+                        foregroundColor: Colors.white,
                         shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(16),
+                          borderRadius: BorderRadius.circular(14),
                         ),
                       ),
                       child: isLoading
-                          ? const CircularProgressIndicator(color: Colors.black)
-                          : Text(
-                              isLogin ? "Giriş Yap" : "Kayıt Ol",
-                              style: const TextStyle(
+                          ? const Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                SizedBox(
+                                  width: 20,
+                                  height: 20,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2.3,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                                SizedBox(width: 10),
+                                Text(
+                                  "Giriş yapılıyor...",
+                                  style: TextStyle(fontWeight: FontWeight.bold),
+                                ),
+                              ],
+                            )
+                          : const Text(
+                              "Giriş Yap",
+                              style: TextStyle(
                                 fontWeight: FontWeight.bold,
+                                fontSize: 15.5,
                               ),
                             ),
                     ),
                   ),
-
-                  const SizedBox(height: 12),
-
-                  if (isLogin)
-                    TextButton(
-                      onPressed: forgotPassword,
-                      child: const Text(
-                        "Şifremi unuttum",
-                        style: TextStyle(color: Color(0xFF38BDF8)),
+                  const SizedBox(height: 18),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF0B1120),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: const Color(0xFF334155).withValues(alpha: 0.55),
                       ),
                     ),
-
-                  TextButton(
-                    onPressed: () {
-                      setState(() {
-                        isLogin = !isLogin;
-                        error = "";
-                      });
-                    },
-                    child: Text(
-                      isLogin
-                          ? "Hesabın yok mu? Kayıt ol"
-                          : "Zaten hesabın var mı? Giriş yap",
-                      style: const TextStyle(color: Colors.white60),
+                    child: const Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(
+                          Icons.shield_outlined,
+                          color: Color(0xFF38BDF8),
+                          size: 18,
+                        ),
+                        SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            "Kurumsal Güvenlik Koruması: Dışarıdan kayıt kapalıdır. Hesaplar Supabase admin_users tablosu üzerinden Ana Yönetici tarafından tanımlanır.",
+                            style: TextStyle(
+                              color: Colors.white54,
+                              fontSize: 11.5,
+                              height: 1.4,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                  ),
-
-                  const SizedBox(height: 10),
-
-                  const Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(Icons.security, color: Colors.white38, size: 16),
-                      SizedBox(width: 6),
-                      Text(
-                        "Supabase Auth ile güvenli giriş",
-                        style: TextStyle(color: Colors.white38, fontSize: 12),
-                      ),
-                    ],
                   ),
                 ],
               ),
@@ -274,14 +333,14 @@ class _LoginScreenState extends State<LoginScreen> {
       labelStyle: const TextStyle(color: Colors.white54),
       prefixIcon: Icon(icon, color: Colors.white54),
       filled: true,
-      fillColor: const Color(0xFF0F172A),
-      border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
+      fillColor: const Color(0xFF0B1120),
+      border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
       enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(16),
-        borderSide: BorderSide(color: Colors.white.withOpacity(0.08)),
+        borderRadius: BorderRadius.circular(14),
+        borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.1)),
       ),
       focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(14),
         borderSide: const BorderSide(color: Color(0xFF38BDF8)),
       ),
     );
