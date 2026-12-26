@@ -224,14 +224,19 @@ class AdminSessionService {
   Future<void> registerFcmToken(String token) async {
     if (token.trim().isEmpty) return;
     try {
-      await http
+      final res = await http
           .post(
             Uri.parse('$baseUrl/api/token'),
             headers: authHeaders(jsonContent: true),
             body: jsonEncode({'token': token.trim()}),
           )
-          .timeout(const Duration(seconds: 10));
-    } catch (_) {}
+          .timeout(const Duration(seconds: 25));
+      if (res.statusCode >= 400) {
+        debugPrint('FCM token kayıt hatası (${res.statusCode}): ${res.body}');
+      }
+    } catch (e) {
+      debugPrint('FCM token gönderilemedi: $e');
+    }
   }
 
   Future<Map<String, dynamic>> fetchLive({String roomCode = 'oda_06'}) async {

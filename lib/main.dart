@@ -2,17 +2,14 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:firebase_messaging/firebase_messaging.dart';
-import 'package:firebase_core/firebase_core.dart';
 
-import 'firebase_options.dart';
 import 'screens/admins_screen.dart';
 import 'screens/carbon_analytics_view.dart';
 import 'screens/login_screen.dart';
 import 'screens/twin_3d_screen.dart';
 import 'services/admin_session_service.dart';
+import 'services/notification_service.dart';
 
-String? fcmToken;
 const supabaseUrl = String.fromEnvironment("SUPABASE_URL");
 const supabaseAnonKey = String.fromEnvironment("SUPABASE_ANON_KEY");
 
@@ -32,34 +29,7 @@ void main() async {
     }
   }
 
-  try {
-    await Firebase.initializeApp(
-      options: DefaultFirebaseOptions.currentPlatform,
-    );
-
-    await FirebaseMessaging.instance.requestPermission();
-    fcmToken = await FirebaseMessaging.instance.getToken();
-    debugPrint("FCM TOKEN: $fcmToken");
-
-    if (fcmToken != null) {
-      await AdminSessionService.instance.registerFcmToken(fcmToken!);
-    }
-
-    FirebaseMessaging.instance.onTokenRefresh.listen((newToken) async {
-      fcmToken = newToken;
-      await AdminSessionService.instance.registerFcmToken(newToken);
-    });
-
-    FirebaseMessaging.onMessage.listen((RemoteMessage message) {
-      debugPrint("BILDIRIM GELDI: ${message.notification?.title}");
-    });
-
-    FirebaseMessaging.onMessageOpenedApp.listen((RemoteMessage message) {
-      debugPrint("BILDIRIME TIKLANDI");
-    });
-  } catch (e) {
-    debugPrint("Firebase init hatası: $e");
-  }
+  await NotificationService.instance.initialize();
 
   runApp(const MyApp());
 }
@@ -71,6 +41,7 @@ class MyApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
+      scaffoldMessengerKey: NotificationService.scaffoldMessengerKey,
       title: 'TwinSense',
       theme: ThemeData.dark().copyWith(
         scaffoldBackgroundColor: const Color(0xFF020617),
@@ -244,9 +215,7 @@ class _CampusScreenState extends State<CampusScreen> {
     }
     setState(() {});
 
-    if (fcmToken != null) {
-      AdminSessionService.instance.registerFcmToken(fcmToken!);
-    }
+    unawaited(NotificationService.instance.syncTokenWithBackend());
 
     try {
       final results = await Future.wait([
@@ -1209,9 +1178,15 @@ class _SensorDetailScreenState extends State<SensorDetailScreen> {
             ),
             metric(
               "Gaz",
-              "${data["gas"] ?? 0}",
+              (data["gas_alarm"] == true ||
+                      ((data["gas"] as num?)?.toDouble() ?? 0) > 2000)
+                  ? "${data["gas"] ?? 0} (ALARM)"
+                  : "${data["gas"] ?? 0}",
               Icons.warning_amber,
-              Colors.greenAccent,
+              (data["gas_alarm"] == true ||
+                      ((data["gas"] as num?)?.toDouble() ?? 0) > 2000)
+                  ? Colors.redAccent
+                  : Colors.greenAccent,
             ),
             metric(
               "Akım",
