@@ -221,10 +221,25 @@ class AdminSessionService {
     await prefs.remove(_kRoleKey);
   }
 
-  Future<Map<String, dynamic>> fetchLive() async {
+  Future<void> registerFcmToken(String token) async {
+    if (token.trim().isEmpty) return;
+    try {
+      await http
+          .post(
+            Uri.parse('$baseUrl/api/token'),
+            headers: authHeaders(jsonContent: true),
+            body: jsonEncode({'token': token.trim()}),
+          )
+          .timeout(const Duration(seconds: 10));
+    } catch (_) {}
+  }
+
+  Future<Map<String, dynamic>> fetchLive({String roomCode = 'oda_06'}) async {
     final res = await http
         .get(
-          Uri.parse('$baseUrl/api/live?t=${DateTime.now().millisecondsSinceEpoch}'),
+          Uri.parse(
+            '$baseUrl/api/live?room=${Uri.encodeComponent(roomCode)}&t=${DateTime.now().millisecondsSinceEpoch}',
+          ),
           headers: authHeaders(),
         )
         .timeout(const Duration(seconds: 15));
@@ -236,10 +251,14 @@ class AdminSessionService {
     return {};
   }
 
-  Future<List<Map<String, dynamic>>> fetchHistory() async {
+  Future<List<Map<String, dynamic>>> fetchHistory({
+    String roomCode = 'oda_06',
+  }) async {
     final res = await http
         .get(
-          Uri.parse('$baseUrl/api/history?t=${DateTime.now().millisecondsSinceEpoch}'),
+          Uri.parse(
+            '$baseUrl/api/history?room=${Uri.encodeComponent(roomCode)}&t=${DateTime.now().millisecondsSinceEpoch}',
+          ),
           headers: authHeaders(),
         )
         .timeout(const Duration(seconds: 15));
@@ -256,10 +275,15 @@ class AdminSessionService {
     return [];
   }
 
-  Future<List<Map<String, dynamic>>> fetchEvents() async {
+  Future<List<Map<String, dynamic>>> fetchEvents({String? roomCode}) async {
+    final roomQuery = (roomCode != null && roomCode.isNotEmpty)
+        ? 'room=${Uri.encodeComponent(roomCode)}&'
+        : '';
     final res = await http
         .get(
-          Uri.parse('$baseUrl/api/events?t=${DateTime.now().millisecondsSinceEpoch}'),
+          Uri.parse(
+            '$baseUrl/api/events?${roomQuery}t=${DateTime.now().millisecondsSinceEpoch}',
+          ),
           headers: authHeaders(),
         )
         .timeout(const Duration(seconds: 15));
@@ -276,12 +300,13 @@ class AdminSessionService {
     return [];
   }
 
-  Future<bool> toggleLight(bool turnOn) async {
+  Future<bool> toggleLight(bool turnOn, {String roomCode = 'oda_06'}) async {
     final endpoint = turnOn ? '/api/light/on' : '/api/light/off';
     final res = await http
         .post(
           Uri.parse('$baseUrl$endpoint'),
-          headers: authHeaders(),
+          headers: authHeaders(jsonContent: true),
+          body: jsonEncode({'room_code': roomCode}),
         )
         .timeout(const Duration(seconds: 15));
     if (res.statusCode == 401) throw const SessionExpiredException();
@@ -290,6 +315,45 @@ class AdminSessionService {
       return decoded is Map && decoded['status'] == 'ok';
     }
     return false;
+  }
+
+  Future<List<Map<String, dynamic>>> fetchRooms() async {
+    final res = await http
+        .get(
+          Uri.parse('$baseUrl/api/rooms?t=${DateTime.now().millisecondsSinceEpoch}'),
+          headers: authHeaders(),
+        )
+        .timeout(const Duration(seconds: 15));
+    if (res.statusCode == 401) throw const SessionExpiredException();
+    if (res.statusCode == 200) {
+      final decoded = jsonDecode(res.body);
+      if (decoded is Map && decoded['ok'] == true && decoded['rooms'] is List) {
+        return (decoded['rooms'] as List)
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
+      }
+    }
+    return [];
+  }
+
+  Future<Map<String, dynamic>?> fetchRoomEnergy(String roomCode) async {
+    final res = await http
+        .get(
+          Uri.parse(
+            '$baseUrl/api/rooms/${Uri.encodeComponent(roomCode)}/energy?t=${DateTime.now().millisecondsSinceEpoch}',
+          ),
+          headers: authHeaders(),
+        )
+        .timeout(const Duration(seconds: 15));
+    if (res.statusCode == 401) throw const SessionExpiredException();
+    if (res.statusCode == 200) {
+      final decoded = jsonDecode(res.body);
+      if (decoded is Map<String, dynamic> && decoded['ok'] == true) {
+        return decoded;
+      }
+    }
+    return null;
   }
 
   Future<bool?> fetchBridgeStatus() async {
@@ -329,7 +393,7 @@ class AdminSessionService {
     final res = await http
         .get(
           Uri.parse(
-            '$baseUrl/api/carbon/analytics?range=$rangeKey&t=${DateTime.now().millisecondsSinceEpoch}',
+            '$baseUrl/api/carbon/analytics?range=$rangeKey&source=mock&t=${DateTime.now().millisecondsSinceEpoch}',
           ),
           headers: authHeaders(),
         )

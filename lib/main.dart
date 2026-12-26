@@ -1,7 +1,5 @@
 import 'dart:async';
-import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
 import 'package:fl_chart/fl_chart.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
@@ -44,24 +42,12 @@ void main() async {
     debugPrint("FCM TOKEN: $fcmToken");
 
     if (fcmToken != null) {
-      http
-          .post(
-            Uri.parse("${AdminSessionService.baseUrl}/api/token"),
-            headers: const {"Content-Type": "application/json"},
-            body: jsonEncode({"token": fcmToken}),
-          )
-          .catchError((_) => http.Response('', 500));
+      await AdminSessionService.instance.registerFcmToken(fcmToken!);
     }
 
     FirebaseMessaging.instance.onTokenRefresh.listen((newToken) async {
       fcmToken = newToken;
-      try {
-        await http.post(
-          Uri.parse("${AdminSessionService.baseUrl}/api/token"),
-          headers: const {"Content-Type": "application/json"},
-          body: jsonEncode({"token": newToken}),
-        );
-      } catch (_) {}
+      await AdminSessionService.instance.registerFcmToken(newToken);
     });
 
     FirebaseMessaging.onMessage.listen((RemoteMessage message) {
@@ -127,9 +113,11 @@ class _CampusScreenState extends State<CampusScreen> {
   bool? _bridgeActive;
   bool _bridgeBusy = false;
   Map<String, dynamic> _liveSummary = {};
+  List<Map<String, dynamic>> _dbRooms = [];
 
-  final List<Map<String, dynamic>> rooms = const [
+  final List<Map<String, dynamic>> _fallbackRooms = const [
     {
+      "room_code": "oda_06",
       "name": "Lab 1 (oda_06)",
       "type": "IoT Pilot Laboratuvarı",
       "icon": Icons.science,
@@ -138,46 +126,92 @@ class _CampusScreenState extends State<CampusScreen> {
       "color": Color(0xFF38BDF8),
     },
     {
-      "name": "Lab 2 (oda_07)",
+      "room_code": "oda_12",
+      "name": "Bilgisayar Labı 2 (412)",
       "type": "Bilgisayar Laboratuvarı",
       "icon": Icons.computer,
       "active": false,
-      "status": "3D Simülasyon",
+      "status": "3D & Demo Enerji",
       "color": Color(0xFF64748B),
     },
     {
-      "name": "Derslik 401",
+      "room_code": "oda_04",
+      "name": "Elektronik Labı (404)",
+      "type": "Elektronik Laboratuvarı",
+      "icon": Icons.memory,
+      "active": false,
+      "status": "3D & Demo Enerji",
+      "color": Color(0xFF64748B),
+    },
+    {
+      "room_code": "oda_07",
+      "name": "Derslik 407",
       "type": "4. Kat Sınıfı",
       "icon": Icons.school,
       "active": false,
-      "status": "3D Simülasyon",
+      "status": "3D & Demo Enerji",
       "color": Color(0xFF64748B),
     },
     {
-      "name": "Derslik 402",
+      "room_code": "oda_08",
+      "name": "Derslik 408",
       "type": "4. Kat Sınıfı",
       "icon": Icons.menu_book,
       "active": false,
-      "status": "3D Simülasyon",
+      "status": "3D & Demo Enerji",
       "color": Color(0xFF64748B),
     },
     {
-      "name": "Koridor",
-      "type": "Ortak Alan",
+      "room_code": "oda_01",
+      "name": "Akademik Ofis 401",
+      "type": "4. Kat Ofis",
       "icon": Icons.meeting_room,
       "active": false,
-      "status": "Pasif",
-      "color": Color(0xFF64748B),
-    },
-    {
-      "name": "Teknik Oda",
-      "type": "Enerji / Sistem",
-      "icon": Icons.electrical_services,
-      "active": false,
-      "status": "Pasif",
+      "status": "3D & Demo Enerji",
       "color": Color(0xFF64748B),
     },
   ];
+
+  List<Map<String, dynamic>> get _displayRooms {
+    if (_dbRooms.isEmpty) return _fallbackRooms;
+    final sorted = List<Map<String, dynamic>>.from(_dbRooms)
+      ..sort((a, b) {
+        final ah = a['has_hardware'] == true ? 0 : 1;
+        final bh = b['has_hardware'] == true ? 0 : 1;
+        if (ah != bh) return ah.compareTo(bh);
+        return (a['room_code'] ?? '').toString().compareTo(
+              (b['room_code'] ?? '').toString(),
+            );
+      });
+    return sorted.map((r) {
+      final hasHw = r['has_hardware'] == true;
+      final rType = (r['room_type'] ?? 'derslik').toString();
+      final rCode = (r['room_code'] ?? '').toString();
+      final rName = (r['name'] ?? rCode).toString();
+      final devCount = (r['room_devices'] is List)
+          ? (r['room_devices'] as List).length
+          : 0;
+      IconData icon = Icons.school;
+      String typeLbl = '4. Kat Derslik';
+      if (rType == 'lab') {
+        icon = hasHw ? Icons.science : Icons.computer;
+        typeLbl = hasHw ? 'IoT Pilot Laboratuvarı' : '4. Kat Laboratuvar';
+      } else if (rType == 'ofis') {
+        icon = Icons.meeting_room;
+        typeLbl = 'Akademik Ofis';
+      }
+      return {
+        'room_code': rCode,
+        'name': '$rName ($rCode)',
+        'raw_name': rName,
+        'type': devCount > 0 ? '$typeLbl • $devCount cihaz' : typeLbl,
+        'icon': icon,
+        'active': hasHw,
+        'status': hasHw ? 'Canlı ESP32' : 'Demo Enerji & 3D',
+        'color': hasHw ? const Color(0xFF38BDF8) : const Color(0xFF64748B),
+      };
+    }).toList();
+  }
 
   @override
   void initState() {
@@ -210,15 +244,21 @@ class _CampusScreenState extends State<CampusScreen> {
     }
     setState(() {});
 
+    if (fcmToken != null) {
+      AdminSessionService.instance.registerFcmToken(fcmToken!);
+    }
+
     try {
       final results = await Future.wait([
         AdminSessionService.instance.fetchBridgeStatus(),
         AdminSessionService.instance.fetchLive(),
+        AdminSessionService.instance.fetchRooms(),
       ]);
       if (!mounted) return;
       setState(() {
         _bridgeActive = results[0] as bool?;
         _liveSummary = results[1] as Map<String, dynamic>;
+        _dbRooms = results[2] as List<Map<String, dynamic>>;
       });
     } on SessionExpiredException {
       await _handleSessionExpired();
@@ -396,7 +436,7 @@ class _CampusScreenState extends State<CampusScreen> {
                     GridView.builder(
                       shrinkWrap: true,
                       physics: const NeverScrollableScrollPhysics(),
-                      itemCount: rooms.length,
+                      itemCount: _displayRooms.length,
                       gridDelegate:
                           const SliverGridDelegateWithMaxCrossAxisExtent(
                         maxCrossAxisExtent: 240,
@@ -405,7 +445,7 @@ class _CampusScreenState extends State<CampusScreen> {
                         childAspectRatio: 1.12,
                       ),
                       itemBuilder: (context, index) {
-                        return _roomCard(context, rooms[index]);
+                        return _roomCard(context, _displayRooms[index]);
                       },
                     ),
                   ],
@@ -598,9 +638,161 @@ class _CampusScreenState extends State<CampusScreen> {
     );
   }
 
+  void _openRoomEnergySheet(
+    BuildContext context,
+    String roomCode,
+    String roomName,
+  ) {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: const Color(0xFF0F172A),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (ctx) {
+        return FutureBuilder<Map<String, dynamic>?>(
+          future: AdminSessionService.instance.fetchRoomEnergy(roomCode),
+          builder: (context, snap) {
+            final data = snap.data;
+            final devices = (data?['devices'] as List?) ?? [];
+            final summary = (data?['summary'] as Map?) ?? {};
+
+            return SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(Icons.bolt, color: Color(0xFF38BDF8)),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            roomName,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 18,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                        TextButton.icon(
+                          onPressed: () {
+                            Navigator.pop(ctx);
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => const Twin3DScreen(),
+                              ),
+                            );
+                          },
+                          icon: const Icon(Icons.view_in_ar, size: 18),
+                          label: const Text('3D Görünüm'),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    if (snap.connectionState == ConnectionState.waiting)
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 28),
+                        child: Center(
+                          child: CircularProgressIndicator(
+                            color: Color(0xFF38BDF8),
+                          ),
+                        ),
+                      )
+                    else if (devices.isEmpty)
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 16),
+                        child: Text(
+                          'Bu oda için henüz cihaz tüketim kaydı alınamadı. 3D Dijital İkiz üzerinden inceleyebilirsiniz.',
+                          style: TextStyle(color: Colors.white60),
+                        ),
+                      )
+                    else ...[
+                      Text(
+                        '7 Günlük Toplam: ${summary['total_kwh'] ?? 0} kWh • ${summary['total_co2_kg'] ?? 0} kg CO₂e (Demo Simülasyon)',
+                        style: const TextStyle(
+                          color: Color(0xFF4ADE80),
+                          fontSize: 12.5,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      ...devices.whereType<Map>().map((d) {
+                        return Container(
+                          margin: const EdgeInsets.only(bottom: 8),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 10,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF1E293B),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      (d['device_name'] ?? 'Cihaz').toString(),
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                    Text(
+                                      '${(d['rated_power_w'] as num?)?.toInt() ?? 0} W kurulu güç',
+                                      style: const TextStyle(
+                                        color: Colors.white54,
+                                        fontSize: 11.5,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.end,
+                                children: [
+                                  Text(
+                                    '${d['total_kwh'] ?? 0} kWh',
+                                    style: const TextStyle(
+                                      color: Color(0xFF38BDF8),
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                  Text(
+                                    '${d['total_co2_kg'] ?? 0} kg CO₂e',
+                                    style: const TextStyle(
+                                      color: Colors.white54,
+                                      fontSize: 11,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        );
+                      }),
+                    ],
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
   Widget _roomCard(BuildContext context, Map<String, dynamic> room) {
     final bool active = room["active"] == true;
     final Color roomColor = room["color"] as Color;
+    final String roomCode = (room["room_code"] ?? "oda_06").toString();
+    final String rawName = (room["raw_name"] ?? room["name"] ?? "Lab 1").toString();
 
     return InkWell(
       borderRadius: BorderRadius.circular(20),
@@ -609,13 +801,17 @@ class _CampusScreenState extends State<CampusScreen> {
           Navigator.push(
             context,
             MaterialPageRoute(
-              builder: (_) => const SensorDetailScreen(roomName: "Lab 1"),
+              builder: (_) => SensorDetailScreen(
+                roomName: rawName,
+                roomCode: roomCode,
+              ),
             ),
           );
         } else {
-          Navigator.push(
+          _openRoomEnergySheet(
             context,
-            MaterialPageRoute(builder: (_) => const Twin3DScreen()),
+            roomCode,
+            (room["name"] ?? rawName).toString(),
           );
         }
       },
@@ -687,8 +883,13 @@ class _CampusScreenState extends State<CampusScreen> {
 
 class SensorDetailScreen extends StatefulWidget {
   final String roomName;
+  final String roomCode;
 
-  const SensorDetailScreen({super.key, required this.roomName});
+  const SensorDetailScreen({
+    super.key,
+    required this.roomName,
+    this.roomCode = 'oda_06',
+  });
 
   @override
   State<SensorDetailScreen> createState() => _SensorDetailScreenState();
@@ -725,7 +926,8 @@ class _SensorDetailScreenState extends State<SensorDetailScreen> {
 
   Future<void> _loadHistoryAndStart() async {
     try {
-      final hist = await AdminSessionService.instance.fetchHistory();
+      final hist = await AdminSessionService.instance
+          .fetchHistory(roomCode: widget.roomCode);
       if (mounted && hist.isNotEmpty) {
         final recent = hist.length > 20 ? hist.sublist(hist.length - 20) : hist;
         setState(() {
@@ -771,7 +973,8 @@ class _SensorDetailScreenState extends State<SensorDetailScreen> {
 
   Future<void> fetchData() async {
     try {
-      final liveData = await AdminSessionService.instance.fetchLive();
+      final liveData = await AdminSessionService.instance
+          .fetchLive(roomCode: widget.roomCode);
       final eventList = await AdminSessionService.instance.fetchEvents();
 
       if (!mounted) return;
@@ -823,7 +1026,8 @@ class _SensorDetailScreenState extends State<SensorDetailScreen> {
 
   Future<void> toggleLight(bool turnOn) async {
     try {
-      final ok = await AdminSessionService.instance.toggleLight(turnOn);
+      final ok = await AdminSessionService.instance
+          .toggleLight(turnOn, roomCode: widget.roomCode);
       if (ok && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -1252,6 +1456,7 @@ class _SensorDetailScreenState extends State<SensorDetailScreen> {
   Widget selectedPage() {
     if (selectedMenu == 1) {
       return CarbonAnalyticsView(
+        roomCode: widget.roomCode,
         onToggleLight: toggleLight,
         onSessionExpired: _handleSessionExpired,
       );
